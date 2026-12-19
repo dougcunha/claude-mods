@@ -359,6 +359,8 @@ Nothing shows when the request fails: you are offline, the organization's web-fe
 
 The bars read the same figures as `/usage` and the status line. Claude Code learns them from each API response, so they move after a reply, not while the session is idle. The pane redraws when a window moves a whole point, and once a minute so the reset countdown stays current.
 
+A vertical tick (`│`) marks how much of the five-hour session or seven-day week has elapsed. If the fill passes the tick, usage is ahead of an even pace. The tick moves with the countdown, even while idle. It stays hidden when the duration or reset time is unknown or the window has expired.
+
 The section shows each window Claude Code reports: the current session (`five_hour`), the current week (`seven_day`) and a gateway's spend limit. A bar and its percentage are green below 50%, yellow from 50%, orange from 70% and red from 90%. The single-color context bar uses the same scale. On API-key or other non-subscription accounts there are no windows to show.
 
 ## 📂 How a file opens

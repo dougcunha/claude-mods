@@ -23,6 +23,17 @@ export function ordered(limits: readonly Limit[]): Limit[] {
   return [...limits].sort((a, b) => rank(a.kind) - rank(b.kind))
 }
 
+/** Fraction of the current quota period already elapsed. Spend limits have no known duration. */
+export function elapsedFraction(limit: Limit, now: number): number | undefined {
+  if (!limit.resetsAt) return undefined
+  const hours = limit.kind === 'five_hour' ? 5 : /^seven_day(?:_.+)?$/.test(limit.kind) ? 7 * 24 : undefined
+  if (hours === undefined) return undefined
+  const period = hours * 3_600_000
+  const left = Date.parse(limit.resetsAt) - now
+
+  return left > 0 && left <= period ? 1 - left / period : undefined
+}
+
 export function resetIn(resetsAt: string | undefined, now: number): string | undefined {
   if (resetsAt === undefined) return undefined
   const left = Date.parse(resetsAt) - now
@@ -38,16 +49,27 @@ export function resetIn(resetsAt: string | undefined, now: number): string | und
   return `resets in ${minutes}m`
 }
 
-/**
- * The filled run and the empty line of a bar `width` cells wide, filled in whole cells so the line starts flush against
- * the run, as the context bar's does; any use shows at least one cell.
- */
-export function bar(percent: number, width: number): { filled: string; empty: string } {
-  const cells = Math.max(1, width)
+type Run = { kind: 'filled' | 'empty' | 'tick'; size: number }
+
+/** Reserve a cell for the tick. On desktop, the remaining sizes are flex weights. */
+export function bar(percent: number, width: number, elapsed?: number): Run[] {
+  const marked = elapsed !== undefined && width > 1
+  const cells = Math.max(1, marked ? width - 1 : width)
   const share = Math.min(100, Math.max(0, percent)) / 100
   const full = percent > 0 ? Math.min(cells, Math.max(1, Math.round(share * cells))) : 0
+  const tick = marked ? Math.round(elapsed * cells) : cells
+  const runs: Run[] = []
 
-  return { filled: '█'.repeat(full), empty: '─'.repeat(cells - full) }
+  const add = (kind: Run['kind'], size: number) => {
+    if (size > 0) runs.push({ kind, size })
+  }
+  add('filled', Math.min(full, tick))
+  add('empty', tick - full)
+  if (marked) add('tick', 1)
+  add('filled', full - tick)
+  add('empty', cells - Math.max(full, tick))
+
+  return runs
 }
 
 /** Between the theme's warning and error colors; no theme key holds an orange. */

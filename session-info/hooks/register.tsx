@@ -43,7 +43,7 @@ import { modelText, refusedText, RESULT, resultText, startDraft, toolsText, toke
 import type { TurnDraft } from './turn'
 import type { Row } from './tree'
 import { customTitle, DEFAULT_TITLE, titleAlign, titleColor } from './title'
-import { bar, colorOf, labelOf, ordered, percentText, resetIn } from './usage'
+import { bar, colorOf, elapsedFraction, labelOf, ordered, percentText, resetIn } from './usage'
 import type { Limit } from './usage'
 import { openChange, openRepoFile, openUrl } from './viewer'
 import type { Editor, Prefs, Viewer } from './viewer'
@@ -1864,27 +1864,23 @@ export const register: Register = (on, options) => {
       )
     }
 
-    /** Block characters are cell-wide only in a terminal; elsewhere the bar is two Boxes sized by percentage. */
-    const meter = (percent: number) => {
-      if (isTerminal) {
-        const { filled, empty } = bar(percent, inner - 6)
+    const meter = (percent: number, elapsed?: number) => {
+      const runs = bar(percent, isTerminal ? inner - 6 : 100, elapsed)
+      const color = colorOf(percent)
+      const segments = runs.map(run => {
+        if (run.kind === 'tick') return <Text bold>│</Text>
+        const filled = run.kind === 'filled'
+        if (isTerminal) {
+          return <Text color={filled ? color : undefined} dimColor={!filled}>{(filled ? '█' : '─').repeat(run.size)}</Text>
+        }
 
-        return (
-          <Box flexDirection="row">
-            <Text color={colorOf(percent)}>{filled}</Text>
-            <Text dimColor>{empty}</Text>
-            <Text color={colorOf(percent)}>{` ${percentText(percent)}`}</Text>
-          </Box>
-        )
-      }
-      const share = percent > 0 ? Math.min(100, Math.max(1, Math.round(percent))) : 0
+        return <Box flexGrow={run.size} height={1} backgroundColor={filled ? color : 'subtle'} />
+      })
 
       return (
-        <Box flexDirection="row" alignItems="center" gap={1}>
-          <Box flexGrow={1} flexDirection="row" height={1} backgroundColor="subtle">
-            <Box width={`${share}%`} height={1} backgroundColor={colorOf(percent)} />
-          </Box>
-          <Text color={colorOf(percent)}>{percentText(percent)}</Text>
+        <Box flexDirection="row" alignItems="center" gap={isTerminal ? 0 : 1}>
+          <Box flexGrow={isTerminal ? 0 : 1} flexDirection="row" height={1}>{segments}</Box>
+          <Text color={color}>{isTerminal ? ` ${percentText(percent)}` : percentText(percent)}</Text>
         </Box>
       )
     }
@@ -1948,7 +1944,8 @@ export const register: Register = (on, options) => {
       ))
 
     const limitRows = (limit: Limit) => {
-      const reset = resetIn(limit.resetsAt, Date.now())
+      const now = Date.now()
+      const reset = resetIn(limit.resetsAt, now)
 
       return (
         <Box flexDirection="column">
@@ -1956,7 +1953,7 @@ export const register: Register = (on, options) => {
             <Text wrap="truncate-end">{labelOf(limit.kind)}</Text>
             {reset !== undefined && <Text dimColor wrap="truncate-end">{reset}</Text>}
           </Box>
-          {meter(limit.percentUsed)}
+          {meter(limit.percentUsed, elapsedFraction(limit, now))}
         </Box>
       )
     }

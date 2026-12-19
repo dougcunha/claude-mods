@@ -7,7 +7,7 @@ import { crossings } from '../hooks/alerts'
 import { tileLayout } from '../hooks/cards'
 import { duration, tokens, turnLine } from '../hooks/session'
 import { cellWidths, legendLines, legendText, share, toReading } from '../hooks/context'
-import { bar, colorOf } from '../hooks/usage'
+import { bar, colorOf, elapsedFraction } from '../hooks/usage'
 
 const PANE = {
   plugin: 'session-info',
@@ -197,6 +197,7 @@ test('the usage section draws one labelled bar per rate-limit window and folds',
   expect(await ui.find({ type: 'Text', text: 'Current session' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Current week (all models)' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Current week (Fable)' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '│' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: ' 28%' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /resets in 2h 1m/ })).toBeDefined()
 
@@ -407,7 +408,7 @@ test('a narrow desktop pane still draws the tiles and percentage bars, not block
       value: {
         startedAt: Date.now() - 72 * 60_000,
         cost: { usd: 1.844 },
-        rateLimits: [{ kind: 'five_hour', percentUsed: 44 }],
+        rateLimits: [{ kind: 'five_hour', percentUsed: 44, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }],
         context: { tokens: 124_000, window: 200_000, percent: 62 },
       },
     }) as never)
@@ -415,18 +416,46 @@ test('a narrow desktop pane still draws the tiles and percentage bars, not block
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 36 } })
   expect(await ui.find({ type: 'Text', text: 'cost' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '62%' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '│' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '44%' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /█|░|─/ })).toBeUndefined()
   await ui.unmount()
 })
 
+const drawBar = (percent: number, width: number, elapsed?: number) =>
+  bar(percent, width, elapsed).map(run => ({ filled: '█', empty: '─', tick: '│' })[run.kind].repeat(run.size)).join('')
+
+test('the tick follows elapsed time only for known, active windows', async () => {
+  const now = Date.parse('2026-12-19T19:31:00Z')
+  const session = { kind: 'five_hour', percentUsed: 14, resetsAt: '2026-12-19T17:00:00-03:00' }
+  const elapsed = elapsedFraction(session, now)
+  expect(elapsed).toBe(1 - 29 / 300)
+  expect(drawBar(14, 11, elapsed)).toBe('█────────│─')
+  for (const kind of ['seven_day', 'seven_day_fable']) {
+    const resetsAt = new Date(now + 84 * 3_600_000).toISOString()
+    expect(elapsedFraction({ ...session, kind, resetsAt }, now)).toBe(0.5)
+  }
+  for (const resetsAt of [undefined, 'bad', new Date(now).toISOString(), new Date(now + 6 * 3_600_000).toISOString()]) {
+    expect(elapsedFraction({ ...session, resetsAt }, now)).toBeUndefined()
+  }
+  expect(elapsedFraction({ ...session, kind: 'spend_limit' }, now)).toBeUndefined()
+})
+
+test('a tick fits inside either part of the track without changing its width', async () => {
+  expect(drawBar(0, 5, 0.5)).toBe('──│──')
+  expect(drawBar(75, 5, 0.25)).toBe('█│██─')
+  expect(drawBar(100, 5, 0)).toBe('│████')
+  expect(drawBar(100, 5, 0.99)).toBe('████│')
+  expect(drawBar(50, 1, 0.5)).toBe('█')
+})
+
 test('bars fill in whole cells, so the line starts flush against the run, and show any use', async () => {
-  expect(bar(50, 10)).toEqual({ filled: '█████', empty: '─────' })
-  expect(bar(54, 10)).toEqual({ filled: '█████', empty: '─────' })
-  expect(bar(55, 10)).toEqual({ filled: '██████', empty: '────' })
-  expect(bar(0.1, 10)).toEqual({ filled: '█', empty: '─────────' })
-  expect(bar(0, 4)).toEqual({ filled: '', empty: '────' })
-  expect(bar(120, 4)).toEqual({ filled: '████', empty: '' })
+  expect(drawBar(50, 10)).toBe('█████─────')
+  expect(drawBar(54, 10)).toBe('█████─────')
+  expect(drawBar(55, 10)).toBe('██████────')
+  expect(drawBar(0.1, 10)).toBe('█─────────')
+  expect(drawBar(0, 4)).toBe('────')
+  expect(drawBar(120, 4)).toBe('████')
 })
 
 test('tiles share the width and wrap when it runs out', async () => {
